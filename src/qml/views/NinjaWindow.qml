@@ -87,6 +87,9 @@ KaakaoWindow {
         if (previewOverlay.visible) {
             return canRotatePath(previewOverlay.currentImagePath);
         }
+        if (root.inlinePreviewActive) {
+            return root.isJpegFile(galleryPanel.currentIndex);
+        }
         if (galleryPanel.selectedCount > 0) {
             let paths = galleryPanel.getSelectedPathsList();
             for (let i = 0; i < paths.length; ++i) {
@@ -99,7 +102,7 @@ KaakaoWindow {
     }
 
     function rotateSelection(angle) {
-        if (previewOverlay.visible) {
+        if (previewOverlay.visible || root.inlinePreviewActive) {
             rotateImage(angle);
             return;
         }
@@ -426,6 +429,16 @@ KaakaoWindow {
                         previewOverlay.visible = true
                     }
 
+                    onDeleteDialogClosed: {
+                        if (previewOverlay.visible) {
+                            previewOverlay.forceActiveFocus()
+                        } else if (root.inlinePreviewActive) {
+                            inlinePreviewPanel.forceActiveFocus()
+                        } else {
+                            galleryPanel.gridView.forceActiveFocus()
+                        }
+                    }
+
                     onFolderDoubleClicked: (path, name) => {
                         let localPath = path
                         if (path.startsWith("file://")) {
@@ -463,6 +476,7 @@ KaakaoWindow {
                     model: galleryModel
                     currentIndex: galleryPanel.currentIndex
                     getImageUrl: root.getImageUrl
+                    rotateImage: root.rotateImage
                     rotationTimestamps: root.rotationTimestamps
 
                     onCloseRequested: {
@@ -470,7 +484,10 @@ KaakaoWindow {
                         galleryPanel.gridView.forceActiveFocus()
                     }
                     onRequestIndexChange: (index) => {
-                        galleryPanel.currentIndex = index
+                        galleryPanel.selectSingleIndex(index)
+                    }
+                    onDeleteRequested: {
+                        actions.deleteAction.trigger()
                     }
                 }
             }
@@ -484,8 +501,18 @@ KaakaoWindow {
             visible: root.showMainInfo && galleryPanel.currentFolderPath !== ""
             
             selectedPathsList: galleryPanel.selectedPathsList
-            currentPath: (galleryPanel.selectedCount === 1) ? galleryPanel.selectedPathsList[0] : ""
-            fileName: (galleryPanel.selectedCount === 1) ? galleryModel.getFileName(galleryPanel.lastClickedIndex) : ""
+            currentPath: {
+                if (root.inlinePreviewActive && galleryPanel.currentIndex >= 0 && !galleryModel.isFolder(galleryPanel.currentIndex)) {
+                    return galleryModel.getRawPath(galleryPanel.currentIndex)
+                }
+                return (galleryPanel.selectedCount === 1) ? galleryPanel.selectedPathsList[0] : ""
+            }
+            fileName: {
+                if (root.inlinePreviewActive && galleryPanel.currentIndex >= 0 && !galleryModel.isFolder(galleryPanel.currentIndex)) {
+                    return galleryModel.getFileName(galleryPanel.currentIndex)
+                }
+                return (galleryPanel.selectedCount === 1) ? galleryModel.getFileName(galleryPanel.lastClickedIndex) : ""
+            }
         }
     }
 
@@ -495,6 +522,7 @@ KaakaoWindow {
         model: galleryModel
         getImageUrl: root.getImageUrl
         rotateImage: root.rotateImage
+        deleteCurrentImage: () => actions.deleteAction.trigger()
         rotationTimestamps: root.rotationTimestamps
         z: 100
     }

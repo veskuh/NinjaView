@@ -13,10 +13,12 @@ Item {
     required property var model
     required property int currentIndex
     required property var getImageUrl
+    property var rotateImage: null
     property var rotationTimestamps: ({})
 
     signal closeRequested()
     signal requestIndexChange(int index)
+    signal deleteRequested()
 
     onVisibleChanged: {
         if (!visible) {
@@ -28,6 +30,46 @@ Item {
 
     onCurrentIndexChanged: {
         videoPlayer.stop()
+        if (root.visible && (root.currentIndex < 0 || root.modelCount <= 0 || root.isFolder(root.currentIndex))) {
+            root.closeRequested()
+        }
+    }
+
+    Connections {
+        target: root.model
+        ignoreUnknownSignals: true
+        function onCountChanged() {
+            if (!root.visible) return
+            let count = root.modelCount
+            if (count <= 0) {
+                root.closeRequested()
+                return
+            }
+            let idx = root.currentIndex
+            if (idx >= count || idx < 0 || root.isFolder(idx)) {
+                let candidate = Math.min(Math.max(0, idx), count - 1)
+                let found = -1
+                for (let i = candidate; i < count; ++i) {
+                    if (!root.isFolder(i)) {
+                        found = i
+                        break
+                    }
+                }
+                if (found === -1) {
+                    for (let i = candidate - 1; i >= 0; --i) {
+                        if (!root.isFolder(i)) {
+                            found = i
+                            break
+                        }
+                    }
+                }
+                if (found !== -1) {
+                    root.requestIndexChange(found)
+                } else {
+                    root.closeRequested()
+                }
+            }
+        }
     }
 
     function resolveImageUrl(path, timestamp) {
@@ -122,6 +164,15 @@ Item {
         } else if (event.key === Qt.Key_Left) {
             let prevIdx = root.getPrevImageIndex(root.currentIndex)
             if (prevIdx !== -1) root.requestIndexChange(prevIdx)
+            event.accepted = true
+        } else if (event.key === Qt.Key_L) {
+            if (typeof rotateImage === "function") rotateImage(270)
+            event.accepted = true
+        } else if (event.key === Qt.Key_R) {
+            if (typeof rotateImage === "function") rotateImage(90)
+            event.accepted = true
+        } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+            root.deleteRequested()
             event.accepted = true
         }
     }

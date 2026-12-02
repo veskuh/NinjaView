@@ -135,4 +135,39 @@ TestCase {
         keyClick(Qt.Key_Enter)
         tryVerify(function() { return !overlay.visible }, 1000, "Overlay should hide on Enter")
     }
+
+    function test_delete_keys_and_model_clamping() {
+        var deleteCount = 0
+        overlay.deleteCurrentImage = function() {
+            deleteCount++
+        }
+        overlay.visible = true
+        overlay.currentIndex = 1
+        overlay.forceActiveFocus()
+
+        keyClick(Qt.Key_Delete)
+        compare(deleteCount, 1, "Delete key should invoke deleteCurrentImage callback")
+
+        keyClick(Qt.Key_Backspace)
+        compare(deleteCount, 2, "Backspace key should invoke deleteCurrentImage callback")
+
+        // Navigate to last item (index 2) and remove it from model -> currentIndex should clamp to 1
+        overlay.currentIndex = 2
+        mockModel.remove(2)
+        overlay.clampOrCloseOnModelChange()
+        compare(overlay.currentIndex, 1, "Overlay currentIndex should clamp when last item is deleted")
+        verify(overlay.visible, "Overlay should stay open while items remain")
+
+        // Remove all remaining items -> overlay should close and reset currentIndex to -1
+        mockModel.clear()
+        overlay.clampOrCloseOnModelChange()
+        compare(overlay.currentIndex, -1, "Overlay currentIndex should be -1 when model is empty")
+        tryVerify(function() { return !overlay.visible }, 1000, "Overlay should close when last item is deleted")
+
+        // Restore mockModel for any future tests
+        mockModel.append({ rawPath: "/tmp/test1.jpg" })
+        mockModel.append({ rawPath: "/tmp/test2.jpg" })
+        mockModel.append({ rawPath: "/tmp/test3.jpg" })
+        overlay.deleteCurrentImage = null
+    }
 }

@@ -16,10 +16,23 @@ KaakaoSheet {
     
     signal accepted()
     
+    onOpened: {
+        confirmDeleteButton.forceActiveFocus()
+    }
+
     contentItem: Column {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 12
+        Keys.onEscapePressed: root.close()
+        Keys.onReturnPressed: {
+            root.accepted()
+            root.close()
+        }
+        Keys.onEnterPressed: {
+            root.accepted()
+            root.close()
+        }
 
         KaakaoLabel {
             text: qsTr("Move to Trash")
@@ -58,12 +71,24 @@ KaakaoSheet {
             spacing: 8
             
             KaakaoButton {
+                objectName: "cancelDeleteButton"
                 text: qsTr("Cancel")
                 onClicked: root.close()
             }
             KaakaoButton {
+                objectName: "confirmDeleteButton"
                 text: qsTr("Move to Trash")
                 highlighted: true
+                focus: true
+                Keys.onReturnPressed: {
+                    root.accepted()
+                    root.close()
+                }
+                Keys.onEnterPressed: {
+                    root.accepted()
+                    root.close()
+                }
+                Keys.onEscapePressed: root.close()
                 onClicked: {
                     root.accepted()
                     root.close()

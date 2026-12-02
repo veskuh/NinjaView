@@ -310,13 +310,33 @@ Item {
 
     Action {
         id: deleteAction
+        objectName: "deleteAction"
         text: qsTr("Move to Trash")
         shortcut: "Delete"
         enabled: {
+            if (previewOverlay.visible) {
+                return previewOverlay.currentIndex >= 0 && previewOverlay.currentIndex < galleryModel.count && !galleryModel.isFolder(previewOverlay.currentIndex)
+            }
+            if (rootWindow.inlinePreviewActive) {
+                return galleryPanel.currentIndex >= 0 && galleryPanel.currentIndex < galleryModel.count && !galleryModel.isFolder(galleryPanel.currentIndex)
+            }
             if (galleryPanel.selectedCount > 0) return true
-            return !previewOverlay.visible && galleryPanel.currentIndex >= 0 && !galleryModel.isFolder(galleryPanel.currentIndex)
+            return galleryPanel.currentIndex >= 0 && galleryPanel.currentIndex < galleryModel.count && !galleryModel.isFolder(galleryPanel.currentIndex)
         }
         onTriggered: {
+            if (previewOverlay.visible || rootWindow.inlinePreviewActive) {
+                let index = previewOverlay.visible ? previewOverlay.currentIndex : galleryPanel.currentIndex
+                if (index < 0 || index >= galleryModel.count || galleryModel.isFolder(index)) return
+                let path = galleryModel.getRawPath(index)
+                let name = galleryModel.getFileName(index)
+                if (appSettings.confirmDeletions) {
+                    galleryPanel.triggerDelete(index, path, name)
+                } else {
+                    galleryPanel.performDeleteSingle(index, path)
+                }
+                return
+            }
+
             if (galleryPanel.selectedCount > 0) {
                 let paths = galleryPanel.getSelectedPathsList();
                 if (appSettings.confirmDeletions) {
@@ -364,15 +384,27 @@ Item {
         text: qsTr("Copy")
         shortcut: "Ctrl+C"
         enabled: {
+            if (previewOverlay.visible) {
+                return previewOverlay.currentIndex >= 0 && previewOverlay.currentIndex < galleryModel.count && !galleryModel.isFolder(previewOverlay.currentIndex)
+            }
+            if (rootWindow.inlinePreviewActive) {
+                return galleryPanel.currentIndex >= 0 && galleryPanel.currentIndex < galleryModel.count && !galleryModel.isFolder(galleryPanel.currentIndex)
+            }
             if (galleryPanel.selectedCount > 0) return true
-            let idx = previewOverlay.visible ? previewOverlay.currentIndex : galleryPanel.currentIndex
-            return idx >= 0 && !galleryModel.isFolder(idx)
+            let idx = galleryPanel.currentIndex
+            return idx >= 0 && idx < galleryModel.count && !galleryModel.isFolder(idx)
         }
         onTriggered: {
+            if (previewOverlay.visible || rootWindow.inlinePreviewActive) {
+                let idx = previewOverlay.visible ? previewOverlay.currentIndex : galleryPanel.currentIndex
+                let path = galleryModel.getRawPath(idx)
+                fileActionService.copyToClipboard(path)
+                return
+            }
             if (galleryPanel.selectedCount > 0) {
                 fileActionService.copyToClipboardBatch(galleryPanel.getSelectedPathsList())
             } else {
-                let idx = previewOverlay.visible ? previewOverlay.currentIndex : galleryPanel.currentIndex
+                let idx = galleryPanel.currentIndex
                 let path = galleryModel.getRawPath(idx)
                 fileActionService.copyToClipboard(path)
             }
@@ -400,17 +432,23 @@ Item {
         onActivated: quickLookAction.triggered(quickLookAction)
     }
 
+    readonly property bool canTriggerPreviewOrGalleryShortcuts: {
+        galleryPanel.gridView.activeFocus || previewOverlay.activeFocus || inlinePreviewPanel.activeFocus
+    }
+
     Shortcut {
         id: deleteShortcut
         objectName: "deleteShortcut"
         sequence: "Delete"
-        enabled: deleteAction.enabled && galleryPanel.gridView.activeFocus
+        enabled: deleteAction.enabled && actionsProvider.canTriggerPreviewOrGalleryShortcuts
         onActivated: deleteAction.triggered(deleteAction)
     }
 
     Shortcut {
+        id: backspaceDeleteShortcut
+        objectName: "backspaceDeleteShortcut"
         sequence: "Backspace"
-        enabled: deleteAction.enabled && galleryPanel.gridView.activeFocus
+        enabled: deleteAction.enabled && actionsProvider.canTriggerPreviewOrGalleryShortcuts
         onActivated: deleteAction.trigger()
     }
 

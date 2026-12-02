@@ -24,6 +24,7 @@ TestCase {
 
     function cleanup() {
         mainApp.showMainInfo = false
+        mainApp.inlinePreviewActive = false
         mainApp.visibility = Window.Windowed
         var overlay = findChild(mainApp, "previewOverlay")
         if (overlay) overlay.visible = false
@@ -1022,5 +1023,84 @@ TestCase {
         // Cleanup
         galleryPanel.clearSelection()
         rawGalleryModel.clear()
+    }
+
+    function test_delete_in_fullscreen_and_inline_preview() {
+        var galleryPanel = findChild(mainApp, "galleryPanel")
+        var overlay = findChild(mainApp, "previewOverlay")
+        var inlinePanel = findChild(mainApp, "inlinePreviewPanel")
+        var deleteAction = findChild(mainApp, "deleteAction")
+        var deleteShortcut = findChild(mainApp, "deleteShortcut")
+        var backspaceShortcut = findChild(mainApp, "backspaceDeleteShortcut")
+        var confirmDialog = findChild(mainApp, "deleteConfirmationDialog")
+
+        verify(galleryPanel !== null, "galleryPanel should be found")
+        verify(overlay !== null, "previewOverlay should be found")
+        verify(inlinePanel !== null, "inlinePreviewPanel should be found")
+        verify(deleteAction !== null, "deleteAction should be found")
+        verify(deleteShortcut !== null, "deleteShortcut should be found")
+        verify(backspaceShortcut !== null, "backspaceDeleteShortcut should be found")
+        verify(confirmDialog !== null, "deleteConfirmationDialog should be found")
+
+        // 1. Populate 3 images, select index 0 in gallery, then open Fullscreen and navigate to index 1
+        rawGalleryModel.clear()
+        rawGalleryModel.addImages(["/tmp/fs_del1.jpg", "/tmp/fs_del2.jpg", "/tmp/fs_del3.jpg"])
+        wait(50)
+        galleryPanel.clearSelection()
+        galleryPanel.selectSingleIndex(0)
+
+        overlay.currentIndex = 0
+        overlay.visible = true
+        overlay.forceActiveFocus()
+        wait(50)
+
+        // Navigate to index 1 in fullscreen while galleryPanel still had index 0 selected
+        overlay.currentIndex = 1
+        verify(deleteAction.enabled, "deleteAction should be enabled in fullscreen")
+        verify(deleteShortcut.enabled, "deleteShortcut should be enabled when fullscreen overlay has focus")
+        verify(backspaceShortcut.enabled, "backspaceDeleteShortcut should be enabled when fullscreen overlay has focus")
+
+        // Trigger deleteAction -> should target overlay.currentIndex (1: fs_del2.jpg), NOT gallery selection (0: fs_del1.jpg)
+        deleteAction.trigger()
+        tryVerify(function() { return confirmDialog.visible }, 2000, "Confirmation dialog should open in fullscreen")
+        compare(confirmDialog.isBatch, false, "Fullscreen delete should always be single-item")
+        compare(confirmDialog.targetIndex, 1, "Confirmation dialog should target fullscreen currentIndex (1)")
+        compare(confirmDialog.targetPath, "/tmp/fs_del2.jpg", "Confirmation dialog should target fs_del2.jpg")
+        compare(confirmDialog.fileName, "fs_del2.jpg", "Confirmation dialog should show fs_del2.jpg")
+
+        confirmDialog.close()
+        tryVerify(function() { return !confirmDialog.visible }, 2000, "Confirmation dialog should close")
+        verify(overlay.activeFocus, "Closing delete dialog in fullscreen should restore activeFocus to previewOverlay")
+
+        overlay.visible = false
+        tryVerify(function() { return !overlay.visible }, 2000, "Overlay should close")
+
+        // 2. Open Inline Preview (Quick Look) on index 0, navigate to index 2, and trigger delete
+        galleryPanel.selectSingleIndex(0)
+        mainApp.inlinePreviewActive = true
+        inlinePanel.forceActiveFocus()
+        wait(50)
+
+        inlinePanel.requestIndexChange(2)
+        compare(galleryPanel.currentIndex, 2, "Inline preview navigation should update galleryPanel.currentIndex")
+        compare(galleryPanel.selectedPaths["/tmp/fs_del3.jpg"], true, "Inline preview navigation should sync selection to index 2")
+        verify(deleteAction.enabled, "deleteAction should be enabled in inline preview")
+        verify(deleteShortcut.enabled, "deleteShortcut should be enabled when inlinePreviewPanel has focus")
+        verify(backspaceShortcut.enabled, "backspaceDeleteShortcut should be enabled when inlinePreviewPanel has focus")
+
+        inlinePanel.deleteRequested()
+        tryVerify(function() { return confirmDialog.visible }, 2000, "Confirmation dialog should open in inline preview")
+        compare(confirmDialog.isBatch, false, "Inline preview delete should be single-item")
+        compare(confirmDialog.targetIndex, 2, "Confirmation dialog should target index 2")
+        compare(confirmDialog.targetPath, "/tmp/fs_del3.jpg", "Confirmation dialog should target fs_del3.jpg")
+
+        confirmDialog.close()
+        tryVerify(function() { return !confirmDialog.visible }, 2000, "Confirmation dialog should close")
+        verify(inlinePanel.activeFocus, "Closing delete dialog in inline preview should restore activeFocus to inlinePreviewPanel")
+
+        // 3. Verify that removing all items while in inline preview closes inline preview automatically
+        rawGalleryModel.clear()
+        tryVerify(function() { return !mainApp.inlinePreviewActive }, 2000, "Inline preview should close when model becomes empty")
+        galleryPanel.clearSelection()
     }
 }

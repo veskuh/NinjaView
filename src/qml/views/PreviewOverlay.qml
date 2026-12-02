@@ -18,6 +18,7 @@ Item {
     property int currentIndex: -1
     property var getImageUrl: null
     property var rotateImage: null
+    property var deleteCurrentImage: null
     property var rotationTimestamps: ({})
 
     function resolveImageUrl(path, timestamp) {
@@ -161,7 +162,43 @@ Item {
         target: root.model
         ignoreUnknownSignals: true
         function onCountChanged() {
+            root.clampOrCloseOnModelChange()
             root.updateImageCounts()
+        }
+    }
+
+    function clampOrCloseOnModelChange() {
+        let count = root.modelCount
+        if (count <= 0) {
+            if (root.visible) root.visible = false
+            root.currentIndex = -1
+            return
+        }
+        let idx = root.currentIndex
+        if (idx < 0) return
+        if (idx >= count || root.isFolder(idx)) {
+            let candidate = Math.min(idx, count - 1)
+            let found = -1
+            for (let i = candidate; i < count; ++i) {
+                if (!root.isFolder(i)) {
+                    found = i
+                    break
+                }
+            }
+            if (found === -1) {
+                for (let i = candidate - 1; i >= 0; --i) {
+                    if (!root.isFolder(i)) {
+                        found = i
+                        break
+                    }
+                }
+            }
+            if (found !== -1) {
+                root.currentIndex = found
+            } else {
+                if (root.visible) root.visible = false
+                root.currentIndex = -1
+            }
         }
     }
 
@@ -332,6 +369,9 @@ Item {
             event.accepted = true
         } else if (event.key === Qt.Key_R) {
             if (typeof rotateImage === "function") rotateImage(90)
+            event.accepted = true
+        } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+            if (typeof deleteCurrentImage === "function") deleteCurrentImage()
             event.accepted = true
         } else if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) {
             zoomableImage.applyZoom(Math.min(zoomableImage.currentZoom * 1.1, 20.0), zoomableImage.width / 2, zoomableImage.height / 2)

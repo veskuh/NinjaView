@@ -90,6 +90,34 @@ Item {
         lastClickedIndex = -1;
     }
 
+    function selectSingleIndex(index) {
+        if (index < 0 || !galleryModel || index >= galleryModel.count || galleryModel.isFolder(index)) {
+            panel.clearSelection();
+            panel.currentIndex = -1;
+            return;
+        }
+        let path = galleryModel.getRawPath(index);
+        let newSelections = {};
+        if (path !== "") {
+            newSelections[path] = true;
+        }
+        panel.selectedPaths = newSelections;
+        panel.lastClickedIndex = index;
+        panel.currentIndex = index;
+    }
+
+    function findNextNonFolderIndex(fromIndex) {
+        if (!galleryModel || galleryModel.count <= 0) return -1;
+        let idx = Math.min(fromIndex, galleryModel.count - 1);
+        for (let i = idx; i < galleryModel.count; ++i) {
+            if (!galleryModel.isFolder(i)) return i;
+        }
+        for (let i = idx - 1; i >= 0; --i) {
+            if (!galleryModel.isFolder(i)) return i;
+        }
+        return -1;
+    }
+
     function performDeleteSingle(index, path) {
         if (index >= 0 && path !== "") {
             if (fileActionService.moveToTrash(path)) {
@@ -97,6 +125,14 @@ Item {
                 let newSelections = Object.assign({}, panel.selectedPaths);
                 delete newSelections[path];
                 panel.selectedPaths = newSelections;
+
+                let nextIdx = panel.findNextNonFolderIndex(index);
+                if (nextIdx >= 0) {
+                    panel.selectSingleIndex(nextIdx);
+                } else {
+                    panel.clearSelection();
+                    panel.currentIndex = -1;
+                }
             }
         }
     }
@@ -109,11 +145,18 @@ Item {
                     indices.push(i);
                 }
             }
+            let minIndex = indices.length > 0 ? Math.min.apply(null, indices) : 0;
             indices.sort(function(a, b) { return b - a; });
             indices.forEach(function(idx) {
                 galleryModel.removeImage(idx);
             });
-            panel.clearSelection();
+            let nextIdx = panel.findNextNonFolderIndex(minIndex);
+            if (nextIdx >= 0) {
+                panel.selectSingleIndex(nextIdx);
+            } else {
+                panel.clearSelection();
+                panel.currentIndex = -1;
+            }
         }
     }
 
@@ -179,6 +222,7 @@ Item {
     signal doubleClicked(int index)
     signal folderDoubleClicked(string path, string name)
     signal parentFolderRequested()
+    signal deleteDialogClosed()
 
     // Expose internal items.
     // currentIndex is mirrored here so external callers can read/write it regardless
@@ -233,6 +277,9 @@ Item {
             } else {
                 panel.performDeleteSingle(targetIndex, targetPath)
             }
+        }
+        onClosed: {
+            panel.deleteDialogClosed()
         }
     }
 
