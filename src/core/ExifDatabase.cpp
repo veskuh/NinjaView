@@ -9,8 +9,18 @@
 #include <QFileInfo>
 #include <QSet>
 
+static QString escapeLikePattern(const QString &input)
+{
+    QString escaped = input;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    escaped.replace(QLatin1Char('%'), QStringLiteral("\\%"));
+    escaped.replace(QLatin1Char('_'), QStringLiteral("\\_"));
+    return escaped;
+}
+
 ExifDatabase::ExifDatabase(const QString &dbPath, QObject *parent)
     : QObject(parent)
+    , m_connectionPrefix(QString("exif_db_conn_%1_").arg(quintptr(this)))
 {
     if (!dbPath.isEmpty()) {
         m_dbPath = dbPath;
@@ -30,7 +40,7 @@ ExifDatabase::~ExifDatabase()
     // Close and remove all database connections created by this instance
     const QStringList connections = QSqlDatabase::connectionNames();
     for (const QString &connName : connections) {
-        if (connName.startsWith("exif_db_conn_")) {
+        if (connName.startsWith(m_connectionPrefix)) {
             QSqlDatabase::removeDatabase(connName);
         }
     }
@@ -38,7 +48,7 @@ ExifDatabase::~ExifDatabase()
 
 QSqlDatabase ExifDatabase::getDatabaseConnection()
 {
-    QString connName = QString("exif_db_conn_%1").arg(quintptr(QThread::currentThreadId()));
+    QString connName = m_connectionPrefix + QString::number(quintptr(QThread::currentThreadId()));
     if (QSqlDatabase::contains(connName)) {
         QSqlDatabase db = QSqlDatabase::database(connName);
         if (db.isOpen()) {
@@ -49,6 +59,9 @@ QSqlDatabase ExifDatabase::getDatabaseConnection()
     db.setDatabaseName(m_dbPath);
     if (!db.open()) {
         qWarning() << "ExifDatabase: Failed to open connection" << connName << "-" << db.lastError().text();
+    } else {
+        QSqlQuery pragmaQuery(db);
+        pragmaQuery.exec("PRAGMA busy_timeout = 5000");
     }
     return db;
 }
@@ -60,6 +73,9 @@ bool ExifDatabase::init()
         return false;
     }
     QSqlQuery query(db);
+    if (m_dbPath != ":memory:") {
+        query.exec("PRAGMA journal_mode = WAL");
+    }
     bool ok = query.exec("CREATE TABLE IF NOT EXISTS exif_cache ("
                          "file_path TEXT PRIMARY KEY, "
                          "file_size INTEGER, "
@@ -242,13 +258,13 @@ QStringList ExifDatabase::getUniqueCamerasForFolder(const QString &folderPath)
     QSqlQuery query(db);
     bool isSmartMedia = (folderPath == "smart://media");
     if (isSmartMedia) {
-        query.prepare("SELECT DISTINCT make, model FROM exif_cache WHERE (file_path LIKE :picPrefix OR file_path LIKE :movPrefix) AND make IS NOT NULL AND make != ''");
-        QString picPrefix = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)) + "/%";
-        QString movPrefix = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)) + "/%";
+        query.prepare("SELECT DISTINCT make, model FROM exif_cache WHERE (file_path LIKE :picPrefix ESCAPE '\\' OR file_path LIKE :movPrefix ESCAPE '\\') AND make IS NOT NULL AND make != ''");
+        QString picPrefix = escapeLikePattern(QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)) + "/") + "%";
+        QString movPrefix = escapeLikePattern(QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)) + "/") + "%";
         query.bindValue(":picPrefix", picPrefix);
         query.bindValue(":movPrefix", movPrefix);
     } else {
-        query.prepare("SELECT DISTINCT make, model FROM exif_cache WHERE file_path LIKE :prefix AND make IS NOT NULL AND make != ''");
+        query.prepare("SELECT DISTINCT make, model FROM exif_cache WHERE file_path LIKE :prefix ESCAPE '\\' AND make IS NOT NULL AND make != ''");
         QString prefix = folderPath;
         if (prefix == "smart://pictures") {
             prefix = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
@@ -261,7 +277,7 @@ QStringList ExifDatabase::getUniqueCamerasForFolder(const QString &folderPath)
         if (!prefix.endsWith("/")) {
             prefix += "/";
         }
-        query.bindValue(":prefix", prefix + "%");
+        query.bindValue(":prefix", escapeLikePattern(prefix) + "%");
     }
 
     if (query.exec()) {
@@ -299,13 +315,13 @@ QVariantMap ExifDatabase::getAvailableFiltersForFolder(const QString &folderPath
     QSqlQuery query(db);
     bool isSmartMedia = (folderPath == "smart://media");
     if (isSmartMedia) {
-        query.prepare("SELECT file_path, last_modified, datetime FROM exif_cache WHERE (file_path LIKE :picPrefix OR file_path LIKE :movPrefix)");
-        QString picPrefix = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)) + "/%";
-        QString movPrefix = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)) + "/%";
+        query.prepare("SELECT file_path, last_modified, datetime FROM exif_cache WHERE (file_path LIKE :picPrefix ESCAPE '\\' OR file_path LIKE :movPrefix ESCAPE '\\')");
+        QString picPrefix = escapeLikePattern(QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)) + "/") + "%";
+        QString movPrefix = escapeLikePattern(QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)) + "/") + "%";
         query.bindValue(":picPrefix", picPrefix);
         query.bindValue(":movPrefix", movPrefix);
     } else {
-        query.prepare("SELECT file_path, last_modified, datetime FROM exif_cache WHERE file_path LIKE :prefix");
+        query.prepare("SELECT file_path, last_modified, datetime FROM exif_cache WHERE file_path LIKE :prefix ESCAPE '\\'");
         QString prefix = folderPath;
         if (prefix == "smart://pictures") {
             prefix = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
@@ -318,7 +334,7 @@ QVariantMap ExifDatabase::getAvailableFiltersForFolder(const QString &folderPath
         if (!prefix.endsWith("/")) {
             prefix += "/";
         }
-        query.bindValue(":prefix", prefix + "%");
+        query.bindValue(":prefix", escapeLikePattern(prefix) + "%");
     }
 
     bool hasToday = false;
@@ -589,8 +605,8 @@ QStringList ExifDatabase::getImagesWithTag(const QString &tag)
     if (!db.isOpen()) return paths;
 
     QSqlQuery query(db);
-    query.prepare("SELECT file_path FROM exif_cache WHERE ',' || tags || ',' LIKE :pattern");
-    query.bindValue(":pattern", "%," + tag.trimmed() + ",%");
+    query.prepare("SELECT file_path FROM exif_cache WHERE ',' || tags || ',' LIKE :pattern ESCAPE '\\'");
+    query.bindValue(":pattern", "%," + escapeLikePattern(tag.trimmed()) + ",%");
     if (query.exec()) {
         while (query.next()) {
             paths << query.value(0).toString();
@@ -830,17 +846,35 @@ bool ExifDatabase::renameFile(const QString &oldPath, const QString &newPath)
         return false;
     }
 
+    db.transaction();
     QSqlQuery query(db);
+
+    // Remove any stale record previously stored under newPath to avoid PRIMARY KEY collision
+    query.prepare("DELETE FROM exif_cache WHERE file_path = :newPath");
+    query.bindValue(":newPath", newPath);
+    if (!query.exec()) {
+        qWarning() << "ExifDatabase: Failed to clear stale target row -" << query.lastError().text();
+        db.rollback();
+        return false;
+    }
+
     query.prepare("UPDATE exif_cache SET file_path = :newPath WHERE file_path = :oldPath");
     query.bindValue(":newPath", newPath);
     query.bindValue(":oldPath", oldPath);
 
     if (!query.exec()) {
         qWarning() << "ExifDatabase: Failed to rename file path -" << query.lastError().text();
+        db.rollback();
         return false;
     }
 
-    if (query.numRowsAffected() > 0) {
+    int rowsAffected = query.numRowsAffected();
+    if (!db.commit()) {
+        qWarning() << "ExifDatabase: Failed to commit rename transaction -" << db.lastError().text();
+        return false;
+    }
+
+    if (rowsAffected > 0) {
         emit notesChanged(newPath);
         emit favoritesChanged();
         emit tagsChanged();

@@ -11,6 +11,9 @@ private slots:
     void initTestCase();
     void testDatabaseOperations();
     void testBatchOperations();
+    void testLikeWildcardEscaping();
+    void testRenameWithExistingTargetRow();
+    void testMultipleInstancesIsolation();
 };
 
 void TestExifDatabase::initTestCase()
@@ -179,6 +182,65 @@ void TestExifDatabase::testBatchOperations()
     // Test notes batch (append mode)
     QVERIFY(db.setNotesBatch(paths, "Appended notes", true));
     QCOMPARE(db.getNotes(paths[0]), QString("Batch notes\nAppended notes"));
+}
+
+void TestExifDatabase::testLikeWildcardEscaping()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    ExifDatabase db(tempDir.path() + "/like_escape.db");
+    QVERIFY(db.init());
+
+    QDateTime now = QDateTime::currentDateTime();
+    QVariantMap fujiExif;
+    fujiExif["Make"] = "FUJIFILM";
+    fujiExif["Model"] = "X-T30";
+    QVariantMap canonExif;
+    canonExif["Make"] = "Canon";
+    canonExif["Model"] = "G9 X";
+
+    QVERIFY(db.saveExifData("/tmp/100_FUJI/a.jpg", 1000, now, fujiExif));
+    QVERIFY(db.saveExifData("/tmp/100XFUJI/b.jpg", 1000, now, canonExif));
+
+    QStringList cameras = db.getUniqueCamerasForFolder("/tmp/100_FUJI");
+    QCOMPARE(cameras.size(), 1);
+    QCOMPARE(cameras.first(), QString("FUJIFILM X-T30"));
+
+    QVERIFY(db.setTags("/tmp/100_FUJI/a.jpg", "trip_2026"));
+    QVERIFY(db.setTags("/tmp/100XFUJI/b.jpg", "tripX2026"));
+
+    QStringList matched = db.getImagesWithTag("trip_2026");
+    QCOMPARE(matched.size(), 1);
+    QCOMPARE(matched.first(), QString("/tmp/100_FUJI/a.jpg"));
+}
+
+void TestExifDatabase::testRenameWithExistingTargetRow()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    ExifDatabase db(tempDir.path() + "/rename_collision.db");
+    QVERIFY(db.init());
+
+    QVERIFY(db.setNotes("/tmp/old.jpg", "New note"));
+    QVERIFY(db.setNotes("/tmp/target.jpg", "Stale note"));
+
+    QVERIFY(db.renameFile("/tmp/old.jpg", "/tmp/target.jpg"));
+    QCOMPARE(db.getNotes("/tmp/target.jpg"), QString("New note"));
+    QCOMPARE(db.getNotes("/tmp/old.jpg"), QString(""));
+}
+
+void TestExifDatabase::testMultipleInstancesIsolation()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    ExifDatabase db1(tempDir.path() + "/db1.db");
+    ExifDatabase db2(tempDir.path() + "/db2.db");
+    QVERIFY(db1.init());
+    QVERIFY(db2.init());
+
+    QVERIFY(db1.setNotes("/tmp/shared_key.jpg", "From DB1"));
+    QCOMPARE(db1.getNotes("/tmp/shared_key.jpg"), QString("From DB1"));
+    QCOMPARE(db2.getNotes("/tmp/shared_key.jpg"), QString(""));
 }
 
 QTEST_MAIN(TestExifDatabase)

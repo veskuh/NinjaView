@@ -20,6 +20,7 @@ private slots:
     void testClearCache();
     void testDiskCacheOps();
     void testClearImageCacheSpecific();
+    void testDiskCacheInvalidatesOnFileModification();
     void testInMemoryRotationDecodeAndQueryParam();
     void testRequestVideo();
     void cleanupTestCase();
@@ -242,6 +243,47 @@ void TestAsyncImageProvider::testClearImageCacheSpecific()
 
     // 3. Disk cache for this file should be removed
     QCOMPARE(provider.cacheSize(), 0);
+}
+
+void TestAsyncImageProvider::testDiskCacheInvalidatesOnFileModification()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    QString filePath = tempDir.filePath("DSC00001.png");
+
+    // 1. Write a red 60x60 image and populate disk cache
+    QImage redImage(60, 60, QImage::Format_RGB32);
+    redImage.fill(Qt::red);
+    QVERIFY(redImage.save(filePath, "PNG"));
+
+    {
+        AsyncImageProvider provider1;
+        QQuickImageResponse *resp1 = provider1.requestImageResponse(filePath, QSize(40, 40));
+        QSignalSpy spy1(resp1, &QQuickImageResponse::finished);
+        QVERIFY(spy1.wait(5000));
+        QQuickTextureFactory *fac1 = resp1->textureFactory();
+        QVERIFY(fac1);
+        QCOMPARE(fac1->image().pixelColor(20, 20), QColor(Qt::red));
+        delete resp1;
+    }
+
+    // 2. Overwrite the exact same path with a differently sized blue 90x90 image
+    QImage blueImage(90, 90, QImage::Format_RGB32);
+    blueImage.fill(Qt::blue);
+    QVERIFY(blueImage.save(filePath, "PNG"));
+
+    // 3. A new provider (empty memory cache, existing disk cache) must decode the new blue image
+    {
+        AsyncImageProvider provider2;
+        QQuickImageResponse *resp2 = provider2.requestImageResponse(filePath, QSize(40, 40));
+        QSignalSpy spy2(resp2, &QQuickImageResponse::finished);
+        QVERIFY(spy2.wait(5000));
+        QQuickTextureFactory *fac2 = resp2->textureFactory();
+        QVERIFY(fac2);
+        QColor c = fac2->image().pixelColor(20, 20);
+        QVERIFY2(c.blue() > 200 && c.red() < 50, "Modified file must not serve stale red thumbnail from disk cache");
+        delete resp2;
+    }
 }
 
 void TestAsyncImageProvider::testInMemoryRotationDecodeAndQueryParam()

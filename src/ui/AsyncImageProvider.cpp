@@ -10,9 +10,21 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QFileInfo>
+#include <QSaveFile>
 
-static QMutex s_cacheMutex;
+static void saveImageAtomically(const QImage &image, const QString &diskPath)
+{
+    QSaveFile saveFile(diskPath);
+    if (saveFile.open(QIODevice::WriteOnly)) {
+        if (image.save(&saveFile, "JPG", 80)) {
+            saveFile.commit();
+        } else {
+            saveFile.cancelWriting();
+        }
+    }
+}
 
 AsyncImageResponse::AsyncImageResponse(const QString &id, const QSize &requestedSize, AsyncImageProvider *provider, Logger *logger)
     : m_id(id), m_requestedSize(requestedSize), m_provider(provider), m_logger(logger)
@@ -39,11 +51,20 @@ void AsyncImageResponse::run()
         cleanPath = m_id.left(queryIdx);
     }
 
-    QString cacheKey = QString("%1_%2x%3").arg(cleanPath).arg(m_requestedSize.width()).arg(m_requestedSize.height());
+    QFileInfo fileInfo(cleanPath);
+    const qint64 fileSize = fileInfo.exists() ? fileInfo.size() : 0;
+    const qint64 mtimeMs = fileInfo.exists() ? fileInfo.lastModified().toMSecsSinceEpoch() : 0;
+
+    QString cacheKey = QString("%1_%2_%3_%4x%5")
+                           .arg(cleanPath)
+                           .arg(fileSize)
+                           .arg(mtimeMs)
+                           .arg(m_requestedSize.width())
+                           .arg(m_requestedSize.height());
     
     // 1. Check Memory Cache
     {
-        QMutexLocker locker(&s_cacheMutex);
+        QMutexLocker locker(&m_provider->m_cacheMutex);
         if (m_provider->m_cache.contains(cacheKey)) {
             m_image = *m_provider->m_cache.object(cacheKey);
             emit finished();
@@ -58,7 +79,7 @@ void AsyncImageResponse::run()
 
     // 2. Check Disk Cache (only if not rotated in-memory)
     int rotationAngle = m_provider->inMemoryRotation(cleanPath);
-    QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/thumbnails";
+    const QString &cacheDir = m_provider->m_diskCachePath;
     QString hash = QCryptographicHash::hash(cleanPath.toUtf8(), QCryptographicHash::Md5).toHex();
     
     const int TARGET_DISK_THUMB_SIZE = 600;
@@ -66,7 +87,12 @@ void AsyncImageResponse::run()
                               m_requestedSize.width() <= TARGET_DISK_THUMB_SIZE &&
                               m_requestedSize.height() <= TARGET_DISK_THUMB_SIZE;
     QSize diskCacheSize = isThumbnailRequest ? QSize(TARGET_DISK_THUMB_SIZE, TARGET_DISK_THUMB_SIZE) : m_requestedSize;
-    QString diskPath = cacheDir + "/" + hash + "_" + QString::number(diskCacheSize.width()) + "x" + QString::number(diskCacheSize.height()) + ".jpg";
+    QString diskPath = QString("%1/%2_%3_%4_%5x%6.jpg")
+                           .arg(cacheDir, hash)
+                           .arg(fileSize)
+                           .arg(mtimeMs)
+                           .arg(diskCacheSize.width())
+                           .arg(diskCacheSize.height());
 
     if (rotationAngle == 0) {
         if (QFile::exists(diskPath)) {
@@ -82,9 +108,12 @@ void AsyncImageResponse::run()
                     m_image = m_image.scaled(m_requestedSize, Qt::KeepAspectRatio);
                 }
 
-                QMutexLocker locker(&s_cacheMutex);
+                QMutexLocker locker(&m_provider->m_cacheMutex);
                 m_provider->m_cache.insert(cacheKey, new QImage(m_image), m_image.sizeInBytes());
-                m_provider->m_cachedKeys[cleanPath].append(cacheKey);
+                QStringList &keys = m_provider->m_cachedKeys[cleanPath];
+                if (!keys.contains(cacheKey)) {
+                    keys.append(cacheKey);
+                }
                 emit finished();
                 return;
             }
@@ -97,7 +126,7 @@ void AsyncImageResponse::run()
     }
 
     // 3. Decode from Source
-    QString ext = QFileInfo(cleanPath).suffix().toLower();
+    QString ext = fileInfo.suffix().toLower();
     bool isVideo = (ext == "mp4" || ext == "mov");
     if (isVideo) {
         m_image = VideoFrameExtractor::extractFrame(cleanPath);
@@ -112,7 +141,7 @@ void AsyncImageResponse::run()
             // Save to disk cache ONLY if it is not rotated in-memory
             if (rotationAngle == 0) {
                 QDir().mkpath(cacheDir);
-                diskCachedImage.save(diskPath, "JPG", 80);
+                saveImageAtomically(diskCachedImage, diskPath);
             }
 
             // Now prepare the image for the response (m_requestedSize)
@@ -128,9 +157,12 @@ void AsyncImageResponse::run()
 
             // Save to memory cache
             {
-                QMutexLocker locker(&s_cacheMutex);
+                QMutexLocker locker(&m_provider->m_cacheMutex);
                 m_provider->m_cache.insert(cacheKey, new QImage(m_image), m_image.sizeInBytes());
-                m_provider->m_cachedKeys[cleanPath].append(cacheKey);
+                QStringList &keys = m_provider->m_cachedKeys[cleanPath];
+                if (!keys.contains(cacheKey)) {
+                    keys.append(cacheKey);
+                }
             }
         }
     } else {
@@ -168,7 +200,7 @@ void AsyncImageResponse::run()
                 // Save to disk cache ONLY if it is not rotated in-memory
                 if (rotationAngle == 0) {
                     QDir().mkpath(cacheDir);
-                    m_image.save(diskPath, "JPG", 80);
+                    saveImageAtomically(m_image, diskPath);
                 }
 
                 // Now scale m_image in memory to the actual requested size (if it's a thumbnail request)
@@ -178,9 +210,12 @@ void AsyncImageResponse::run()
 
                 // Save to memory cache
                 {
-                    QMutexLocker locker(&s_cacheMutex);
+                    QMutexLocker locker(&m_provider->m_cacheMutex);
                     m_provider->m_cache.insert(cacheKey, new QImage(m_image), m_image.sizeInBytes());
-                    m_provider->m_cachedKeys[cleanPath].append(cacheKey);
+                    QStringList &keys = m_provider->m_cachedKeys[cleanPath];
+                    if (!keys.contains(cacheKey)) {
+                        keys.append(cacheKey);
+                    }
                 }
             }
         }
@@ -210,14 +245,14 @@ AsyncImageProvider::~AsyncImageProvider()
 
 qint64 AsyncImageProvider::maxMemoryCacheSize() const
 {
-    QMutexLocker locker(&s_cacheMutex);
+    QMutexLocker locker(&m_cacheMutex);
     return m_cache.maxCost();
 }
 
 void AsyncImageProvider::setMaxMemoryCacheSize(qint64 size)
 {
     {
-        QMutexLocker locker(&s_cacheMutex);
+        QMutexLocker locker(&m_cacheMutex);
         if (m_cache.maxCost() == size)
             return;
         m_cache.setMaxCost(size);
@@ -234,7 +269,7 @@ QQuickImageResponse *AsyncImageProvider::requestImageResponse(const QString &id,
 
 void AsyncImageProvider::clearCache()
 {
-    QMutexLocker locker(&s_cacheMutex);
+    QMutexLocker locker(&m_cacheMutex);
     m_cache.clear();
     m_cachedKeys.clear();
     m_inMemoryRotations.clear();
@@ -249,7 +284,7 @@ void AsyncImageProvider::clearImageCache(const QString &filePath)
     }
     
     {
-        QMutexLocker locker(&s_cacheMutex);
+        QMutexLocker locker(&m_cacheMutex);
         const QStringList keys = m_cachedKeys.take(cleanPath);
         for (const QString &key : keys) {
             m_cache.remove(key);
@@ -280,7 +315,7 @@ void AsyncImageProvider::setInMemoryRotation(const QString &filePath, int angle)
         cleanPath = filePath.left(queryIdx);
     }
     
-    QMutexLocker locker(&s_cacheMutex);
+    QMutexLocker locker(&m_cacheMutex);
     int currentAngle = m_inMemoryRotations.value(cleanPath, 0);
     m_inMemoryRotations[cleanPath] = (currentAngle + angle) % 360;
 }
@@ -293,7 +328,7 @@ void AsyncImageProvider::clearInMemoryRotation(const QString &filePath)
         cleanPath = filePath.left(queryIdx);
     }
     
-    QMutexLocker locker(&s_cacheMutex);
+    QMutexLocker locker(&m_cacheMutex);
     m_inMemoryRotations.remove(cleanPath);
 }
 
@@ -305,7 +340,7 @@ int AsyncImageProvider::inMemoryRotation(const QString &filePath) const
         cleanPath = filePath.left(queryIdx);
     }
     
-    QMutexLocker locker(&s_cacheMutex);
+    QMutexLocker locker(&m_cacheMutex);
     return m_inMemoryRotations.value(cleanPath, 0);
 }
 

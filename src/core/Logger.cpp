@@ -1,5 +1,6 @@
 #include "Logger.h"
 #include <QDebug>
+#include <QMutexLocker>
 
 Logger::Logger(QObject *parent)
     : QObject(parent)
@@ -11,30 +12,46 @@ Logger::Logger(QObject *parent)
 
 Logger::~Logger()
 {
-    closeLogFile();
+    QMutexLocker locker(&m_mutex);
+    closeLogFileLocked();
+}
+
+bool Logger::loggingEnabled() const
+{
+    QMutexLocker locker(&m_mutex);
+    return m_loggingEnabled;
 }
 
 void Logger::setLoggingEnabled(bool enabled)
 {
-    if (m_loggingEnabled == enabled)
-        return;
+    {
+        QMutexLocker locker(&m_mutex);
+        if (m_loggingEnabled == enabled)
+            return;
 
-    m_loggingEnabled = enabled;
-    if (m_loggingEnabled) {
-        openLogFile();
-        log("Logging enabled", "System");
-    } else {
-        log("Logging disabled", "System");
-        closeLogFile();
+        m_loggingEnabled = enabled;
+        if (m_loggingEnabled) {
+            openLogFileLocked();
+            writeLogLocked("Logging enabled", "System");
+        } else {
+            writeLogLocked("Logging disabled", "System");
+            closeLogFileLocked();
+        }
     }
     emit loggingEnabledChanged();
 }
 
 void Logger::log(const QString &message, const QString &category)
 {
+    QMutexLocker locker(&m_mutex);
     if (!m_loggingEnabled)
         return;
 
+    writeLogLocked(message, category);
+}
+
+void Logger::writeLogLocked(const QString &message, const QString &category)
+{
     QString timestamp = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz");
     QString logEntry = QString("[%1] [%2] %3").arg(timestamp).arg(category).arg(message);
 
@@ -47,7 +64,7 @@ void Logger::log(const QString &message, const QString &category)
     }
 }
 
-void Logger::openLogFile()
+void Logger::openLogFileLocked()
 {
     if (m_logFile.isOpen())
         return;
@@ -60,7 +77,7 @@ void Logger::openLogFile()
     }
 }
 
-void Logger::closeLogFile()
+void Logger::closeLogFileLocked()
 {
     if (m_logFile.isOpen()) {
         m_logFile.close();

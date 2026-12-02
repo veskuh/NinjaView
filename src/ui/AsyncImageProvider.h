@@ -3,6 +3,7 @@
 #include <QQuickAsyncImageProvider>
 #include <QCache>
 #include <QImage>
+#include <QMutex>
 #include <QThreadPool>
 
 class Logger;
@@ -64,6 +65,7 @@ private:
     QString m_diskCachePath;
     QHash<QString, QStringList> m_cachedKeys;
     QHash<QString, int> m_inMemoryRotations;
+    mutable QMutex m_cacheMutex;
     QThreadPool m_threadPool;
     void ensureCacheDir();
     void clearDiskCacheForFile(const QString &cleanPath);

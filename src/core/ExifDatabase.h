@@ -49,4 +49,5 @@ private:
     QSqlDatabase getDatabaseConnection();
     bool ensureRecordExists(const QString &filePath, QSqlQuery &query);
     QString m_dbPath;
+    QString m_connectionPrefix;
 };

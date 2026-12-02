@@ -7,6 +7,7 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <QDateTime>
+#include <QMutex>
 
 class Logger : public QObject
 {
@@ -18,7 +19,7 @@ public:
     explicit Logger(QObject *parent = nullptr);
     ~Logger();
 
-    bool loggingEnabled() const { return m_loggingEnabled; }
+    bool loggingEnabled() const;
     void setLoggingEnabled(bool enabled);
 
     QString logFilePath() const { return m_logFilePath; }
@@ -33,7 +34,9 @@ private:
     QString m_logFilePath;
     QFile m_logFile;
     QTextStream m_logStream;
+    mutable QMutex m_mutex;
 
-    void openLogFile();
-    void closeLogFile();
+    void writeLogLocked(const QString &message, const QString &category);
+    void openLogFileLocked();
+    void closeLogFileLocked();
 };

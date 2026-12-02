@@ -14,6 +14,16 @@
 #include <QMimeData>
 #include <QImage>
 
+static QString escapeAppleScriptString(const QString &input)
+{
+    QString escaped = input;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    escaped.replace(QLatin1Char('\r'), QString());
+    escaped.replace(QLatin1Char('\n'), QString());
+    return escaped;
+}
+
 FileActionService::FileActionService(QObject *parent) : QObject(parent)
 {
 }
@@ -29,14 +39,17 @@ void FileActionService::showInFolder(const QString &filePath)
     if (filePath.startsWith("file://")) {
         localPath = QUrl(filePath).toLocalFile();
     }
+    if (localPath.isEmpty()) {
+        return;
+    }
 
 #ifdef Q_OS_MAC
     QStringList args;
     args << "-e" << "tell application \"Finder\""
-         << "-e" << QString("reveal POSIX file \"%1\"").arg(localPath)
+         << "-e" << QString("reveal POSIX file \"%1\"").arg(escapeAppleScriptString(localPath))
          << "-e" << "activate"
          << "-e" << "end tell";
-    QProcess::execute("osascript", args);
+    QProcess::startDetached("osascript", args);
 #else
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(localPath).absolutePath()));
 #endif
@@ -124,14 +137,17 @@ int FileActionService::rotateImage(const QString &filePath, int angle)
                 break;
             }
             int length = (static_cast<int>(static_cast<unsigned char>(buffer[pos + 2])) << 8) | static_cast<int>(static_cast<unsigned char>(buffer[pos + 3]));
+            if (length < 2) {
+                break;
+            }
             if (marker2 == 0xE1) {
                 int exifHeaderPos = pos + 4;
                 if (exifHeaderPos + 6 <= buffer.size() && buffer.mid(exifHeaderPos, 6) == QByteArray("Exif\0\0", 6)) {
                     if (info.parseFromEXIFSegment(reinterpret_cast<const unsigned char*>(buffer.constData() + exifHeaderPos), buffer.size() - exifHeaderPos) == 0) {
                         currentOrientation = info.Orientation;
                     }
+                    break;
                 }
-                break;
             }
             pos += 2 + length;
         }
@@ -196,7 +212,11 @@ bool FileActionService::writeExifOrientation(const QString &filePath, int newOri
             break; // End of header / Start of Scan
         }
         
-        int length = (static_cast<int>(data[pos + 2]) << 8) | static_cast<int>(data[pos + 3]);
+        int length = (static_cast<int>(static_cast<unsigned char>(data[pos + 2])) << 8) |
+                     static_cast<int>(static_cast<unsigned char>(data[pos + 3]));
+        if (length < 2) {
+            break; // Invalid segment length
+        }
         
         // APP1 marker is 0xE1
         if (marker2 == 0xE1) {
@@ -217,22 +237,23 @@ bool FileActionService::writeExifOrientation(const QString &filePath, int newOri
                         break; // Invalid TIFF byte order
                     }
                     
-                    // Read offset to 0th IFD
-                    int ifdOffset = 0;
+                    // Read unsigned offset to 0th IFD to prevent signed overflow/negative indexing
+                    quint32 ifdOffset = 0;
                     if (littleEndian) {
-                        ifdOffset = static_cast<unsigned char>(data[tiffStart + 4]) |
-                                    (static_cast<unsigned char>(data[tiffStart + 5]) << 8) |
-                                    (static_cast<unsigned char>(data[tiffStart + 6]) << 16) |
-                                    (static_cast<unsigned char>(data[tiffStart + 7]) << 24);
+                        ifdOffset = static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 4])) |
+                                    (static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 5])) << 8) |
+                                    (static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 6])) << 16) |
+                                    (static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 7])) << 24);
                     } else {
-                        ifdOffset = (static_cast<unsigned char>(data[tiffStart + 4]) << 24) |
-                                    (static_cast<unsigned char>(data[tiffStart + 5]) << 16) |
-                                    (static_cast<unsigned char>(data[tiffStart + 6]) << 8) |
-                                    static_cast<unsigned char>(data[tiffStart + 7]);
+                        ifdOffset = (static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 4])) << 24) |
+                                    (static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 5])) << 16) |
+                                    (static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 6])) << 8) |
+                                    static_cast<quint32>(static_cast<unsigned char>(data[tiffStart + 7]));
                     }
                     
-                    int ifdPos = tiffStart + ifdOffset;
-                    if (ifdPos + 2 <= data.size()) {
+                    if (ifdOffset <= static_cast<quint32>(data.size() - tiffStart) &&
+                        tiffStart + static_cast<int>(ifdOffset) + 2 <= data.size()) {
+                        int ifdPos = tiffStart + static_cast<int>(ifdOffset);
                         int numFields = 0;
                         if (littleEndian) {
                             numFields = static_cast<unsigned char>(data[ifdPos]) |
@@ -258,7 +279,6 @@ bool FileActionService::writeExifOrientation(const QString &filePath, int newOri
                             if (tag == 0x0112) { // Orientation Tag
                                 // Overwrite the orientation value (bytes 8 and 9 of the 12-byte field)
                                 int valPos = entryPos + 8;
-                                file.seek(valPos);
                                 char valBytes[2];
                                 if (littleEndian) {
                                     valBytes[0] = static_cast<char>(newOrientation & 0xFF);
@@ -267,9 +287,9 @@ bool FileActionService::writeExifOrientation(const QString &filePath, int newOri
                                     valBytes[0] = static_cast<char>((newOrientation >> 8) & 0xFF);
                                     valBytes[1] = static_cast<char>(newOrientation & 0xFF);
                                 }
-                                file.write(valBytes, 2);
+                                bool written = file.seek(valPos) && (file.write(valBytes, 2) == 2) && file.flush();
                                 file.close();
-                                return true;
+                                return written;
                             }
                             entryPos += 12;
                         }
@@ -424,9 +444,7 @@ void FileActionService::importToApplePhotos(const QStringList &filePaths)
         }
         QFileInfo fi(localPath);
         if (fi.exists() && !fi.isDir()) {
-            QString escapedPath = localPath;
-            escapedPath.replace("\"", "\\\"");
-            posixFiles << "POSIX file \"" + escapedPath + "\"";
+            posixFiles << "POSIX file \"" + escapeAppleScriptString(localPath) + "\"";
         }
     }
 

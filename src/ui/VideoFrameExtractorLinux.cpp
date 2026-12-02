@@ -21,9 +21,11 @@ QImage VideoFrameExtractor::extractFrame(const QString &filePath)
     }
     
     QString escapedPath = filePath;
-    escapedPath.replace("\"", "\\\"");
+    escapedPath.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    escapedPath.replace(QLatin1Char('"'), QStringLiteral("\\\""));
     QString escapedTemp = tempFile;
-    escapedTemp.replace("\"", "\\\"");
+    escapedTemp.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    escapedTemp.replace(QLatin1Char('"'), QStringLiteral("\\\""));
 
     QProcess process;
     QStringList args;
@@ -42,17 +44,32 @@ QImage VideoFrameExtractor::extractFrame(const QString &filePath)
     bool success = false;
     for (int i = 0; i < 40; ++i) { // 2000ms max
         QThread::msleep(50);
-        if (QFile::exists(tempFile) && QFileInfo(tempFile).size() > 0) {
-            success = true;
-            break;
+        if (QFile::exists(tempFile) && QFileInfo(tempFile).size() > 2) {
+            // Verify a complete JPEG frame (SOI 0xFF 0xD8 .. EOI 0xFF 0xD9) has been flushed
+            QFile f(tempFile);
+            if (f.open(QIODevice::ReadOnly)) {
+                QByteArray bytes = f.readAll();
+                if (bytes.size() >= 4 &&
+                    static_cast<unsigned char>(bytes[0]) == 0xFF &&
+                    static_cast<unsigned char>(bytes[1]) == 0xD8 &&
+                    bytes.indexOf(QByteArray("\xFF\xD9", 2), 2) != -1) {
+                    success = true;
+                    break;
+                }
+            }
         }
         if (process.state() == QProcess::NotRunning) {
+            if (QFile::exists(tempFile) && QFileInfo(tempFile).size() > 0) {
+                success = true;
+            }
             break;
         }
     }
     
-    process.kill();
-    process.waitForFinished(500);
+    if (process.state() != QProcess::NotRunning) {
+        process.kill();
+        process.waitForFinished(500);
+    }
     
     if (!success) {
         qDebug() << "GStreamer pipeline failed. Output:" << process.readAllStandardOutput();
@@ -62,6 +79,8 @@ QImage VideoFrameExtractor::extractFrame(const QString &filePath)
     QImage img;
     if (success && QFile::exists(tempFile)) {
         img.load(tempFile);
+    }
+    if (QFile::exists(tempFile)) {
         QFile::remove(tempFile);
     }
     return img;

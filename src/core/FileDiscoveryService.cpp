@@ -15,8 +15,18 @@ FileDiscoveryService::FileDiscoveryService(QObject *parent)
 
 FileDiscoveryService::~FileDiscoveryService()
 {
-    if (m_activeFuture.isRunning()) {
-        m_activeFuture.waitForFinished();
+    QList<QFuture<void>> futuresToWait;
+    {
+        QMutexLocker locker(&m_scanMutex);
+        // Invalidate any in-flight scan so it exits as soon as possible
+        m_currentScanId++;
+        futuresToWait = m_activeFutures;
+        m_activeFutures.clear();
+    }
+    for (QFuture<void> &future : futuresToWait) {
+        if (future.isRunning()) {
+            future.waitForFinished();
+        }
     }
 }
 
@@ -33,20 +43,33 @@ void FileDiscoveryService::scanDirectory(const QString &path, bool recursive)
     }
 
     quint64 scanId = 0;
+    bool startedScanning = false;
     {
         QMutexLocker locker(&m_scanMutex);
         m_currentScanId++;
         scanId = m_currentScanId;
+
+        // Prune completed futures to avoid unbounded growth
+        for (auto it = m_activeFutures.begin(); it != m_activeFutures.end(); ) {
+            if (it->isFinished()) {
+                it = m_activeFutures.erase(it);
+            } else {
+                ++it;
+            }
+        }
+
+        if (!m_isScanning.exchange(true)) {
+            startedScanning = true;
+        }
+
+        m_activeFutures.append(QtConcurrent::run([this, localPath, recursive, scanId]() {
+            doScan(localPath, recursive, scanId);
+        }));
     }
 
-    if (!m_isScanning) {
-        m_isScanning = true;
+    if (startedScanning) {
         emit isScanningChanged();
     }
-
-    m_activeFuture = QtConcurrent::run([this, localPath, recursive, scanId]() {
-        doScan(localPath, recursive, scanId);
-    });
 }
 
 void FileDiscoveryService::doScan(const QString &path, bool recursive, quint64 scanId)
@@ -147,8 +170,8 @@ void FileDiscoveryService::doScan(const QString &path, bool recursive, quint64 s
                 if (scanId != m_currentScanId) {
                     return;
                 }
+                m_isScanning = false;
             }
-            m_isScanning = false;
             emit isScanningChanged();
             emit scanFinished();
             return;
@@ -206,7 +229,13 @@ void FileDiscoveryService::doScan(const QString &path, bool recursive, quint64 s
         emit indexingFinished();
     }
     
-    m_isScanning = false;
+    {
+        QMutexLocker locker(&m_scanMutex);
+        if (scanId != m_currentScanId) {
+            return;
+        }
+        m_isScanning = false;
+    }
     emit isScanningChanged();
     emit scanFinished();
 }

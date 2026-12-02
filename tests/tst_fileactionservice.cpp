@@ -38,6 +38,8 @@ private slots:
     void testRotateJpegHugeIfdOffset();
     void testRotateJpegTruncatedFields();
     void testRotateLittleEndianWritable();
+    void testRotateJpegWithLargeSegmentAndXmpBeforeExif();
+    void testRotateJpegNegativeIfdOffset();
     void testCopyToClipboard();
     void testMoveToTrashBatch();
     void testRotateImagesBatch();
@@ -460,6 +462,64 @@ void TestFileActionService::testRotateLittleEndianWritable()
     easyexif::EXIFInfo info;
     QCOMPARE(info.parseFrom((unsigned char *)buffer.data(), buffer.size()), 0);
     QCOMPARE(info.Orientation, 6);
+}
+
+void TestFileActionService::testRotateJpegWithLargeSegmentAndXmpBeforeExif()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    QString path = tempDir.path() + "/large_seg_xmp_exif.jpg";
+
+    QByteArray raw;
+    // SOI
+    raw.append(QByteArray::fromHex("ffd8"));
+    // APP0 segment with length = 0x0082 (130 bytes, low byte 0x82 has high bit set)
+    raw.append(QByteArray::fromHex("ffe00082"));
+    raw.append(QByteArray(128, '\0'));
+    // Non-EXIF APP1 (e.g. XMP) before the EXIF APP1 segment (length = 12)
+    raw.append(QByteArray::fromHex("ffe1000c"));
+    raw.append("http://xmp", 10);
+    // Valid EXIF APP1 (little-endian TIFF, Orientation = 1)
+    int exifHeaderOffset = raw.size() + 4; // skip 0xFF 0xE1 + 2-byte length
+    raw.append(QByteArray::fromHex("ffe1002245786966000049492a0008000000010012010300010000000100000000000000"));
+    // EOI
+    raw.append(QByteArray::fromHex("ffd9"));
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(raw);
+    file.close();
+
+    FileActionService service;
+    QCOMPARE(service.rotateImage(path, 90), 0);
+
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QByteArray updated = file.readAll();
+    file.close();
+
+    easyexif::EXIFInfo info;
+    QCOMPARE(info.parseFromEXIFSegment(
+                 reinterpret_cast<const unsigned char *>(updated.constData() + exifHeaderOffset),
+                 updated.size() - exifHeaderOffset),
+             0);
+    QCOMPARE(info.Orientation, 6);
+}
+
+void TestFileActionService::testRotateJpegNegativeIfdOffset()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    QString path = tempDir.path() + "/neg_offset.jpg";
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    // SOI + APP1 + Exif header + TIFF MM header with 0xFFFFFFF0 IFD offset + EOI
+    QByteArray raw = QByteArray::fromHex("ffd8ffe100144578696600004d4d002afffffff0ffd9");
+    file.write(raw);
+    file.close();
+
+    FileActionService service;
+    // Must not crash or read out of bounds; falls back to in-memory rotation
+    QCOMPARE(service.rotateImage(path, 90), 1);
 }
 
 void TestFileActionService::testCopyToClipboard()

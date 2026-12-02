@@ -5,6 +5,7 @@
 #include <atomic>
 #include <QMutex>
 #include <QFuture>
+#include <QList>
 
 class ExifDatabase;
 
@@ -35,5 +36,5 @@ private:
     quint64 m_currentScanId{0};
     mutable QMutex m_scanMutex;
     ExifDatabase *m_db{nullptr};
-    QFuture<void> m_activeFuture;
+    QList<QFuture<void>> m_activeFutures;
 };
