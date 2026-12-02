@@ -32,6 +32,7 @@ Item {
     property alias toggleInfoAction: toggleInfoAction
     property alias showNewOnlyAction: showNewOnlyAction
     property alias importToPhotosAction: importToPhotosAction
+    property alias importToFolderAction: importToFolderAction
     property alias quickLookAction: quickLookAction
     property alias rotateLeftAction: rotateLeftAction
     property alias rotateRightAction: rotateRightAction
@@ -198,24 +199,45 @@ Item {
         onTriggered: galleryModel.showNewOnly = checked
     }
 
+    function resolveImportTargetPaths() {
+        let paths = []
+        if (galleryPanel.selectedCount > 0) {
+            let selected = galleryPanel.getSelectedPathsList()
+            for (let i = 0; i < selected.length; ++i) {
+                paths.push(selected[i])
+            }
+        } else {
+            for (let i = 0; i < galleryModel.count; ++i) {
+                if (!galleryModel.isFolder(i)) {
+                    paths.push(galleryModel.getRawPath(i))
+                }
+            }
+        }
+        return paths
+    }
+
     Action {
         id: importToPhotosAction
         objectName: "importToPhotosAction"
         text: qsTr("Import to Photos app...")
         enabled: galleryPanel.currentIndex >= 0 && galleryModel.count > 0
         onTriggered: {
-            let paths = []
-            if (galleryPanel.selectedCount > 0) {
-                paths = galleryPanel.getSelectedPathsList()
-            } else {
-                for (let i = 0; i < galleryModel.count; ++i) {
-                    if (!galleryModel.isFolder(i)) {
-                        paths.push(galleryModel.getRawPath(i))
-                    }
-                }
-            }
+            let paths = actionsProvider.resolveImportTargetPaths()
             if (paths.length > 0) {
                 fileActionService.importToApplePhotos(paths)
+            }
+        }
+    }
+
+    Action {
+        id: importToFolderAction
+        objectName: "importToFolderAction"
+        text: qsTr("Import to Folder…")
+        enabled: galleryModel.count > 0
+        onTriggered: {
+            let paths = actionsProvider.resolveImportTargetPaths()
+            if (paths.length > 0) {
+                rootWindow.openImportToFolderDialog(paths)
             }
         }
     }

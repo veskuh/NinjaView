@@ -882,3 +882,83 @@ bool ExifDatabase::renameFile(const QString &oldPath, const QString &newPath)
     return true;
 }
 
+/*!
+    Copies cached EXIF and user triage metadata (favorites, notes, tags)
+    from \a sourcePath to \a destPath, updating file size and modification time
+    from \a destPath when it exists on disk.
+
+    Returns \c true if metadata was copied or if \a sourcePath has no cached row,
+    or \c false on database error or invalid arguments.
+*/
+bool ExifDatabase::copyMetadata(const QString &sourcePath, const QString &destPath)
+{
+    if (sourcePath.isEmpty() || destPath.isEmpty() || sourcePath == destPath) {
+        return false;
+    }
+
+    QSqlDatabase db = getDatabaseConnection();
+    if (!db.isOpen()) {
+        return false;
+    }
+
+    QSqlQuery selectQuery(db);
+    selectQuery.prepare("SELECT file_size, last_modified, make, model, lens, exposure, aperture, "
+                        "iso, datetime, favorite, notes, tags, dimensions, focal_length, duration "
+                        "FROM exif_cache WHERE file_path = :src");
+    selectQuery.bindValue(":src", sourcePath);
+
+    if (!selectQuery.exec()) {
+        qWarning() << "ExifDatabase: Failed to read source metadata for copy -" << selectQuery.lastError().text();
+        return false;
+    }
+
+    if (!selectQuery.next()) {
+        return true; // Nothing to copy
+    }
+
+    QFileInfo destInfo(destPath);
+    qint64 fileSize = destInfo.exists() ? destInfo.size() : selectQuery.value(0).toLongLong();
+    QString lastMod = destInfo.exists()
+                          ? destInfo.lastModified().toString(Qt::ISODate)
+                          : selectQuery.value(1).toString();
+
+    QSqlQuery upsertQuery(db);
+    upsertQuery.prepare("INSERT OR REPLACE INTO exif_cache "
+                        "(file_path, file_size, last_modified, make, model, lens, exposure, aperture, "
+                        "iso, datetime, favorite, notes, tags, dimensions, focal_length, duration) "
+                        "VALUES (:dest, :size, :modified, :make, :model, :lens, :exposure, :aperture, "
+                        ":iso, :datetime, :favorite, :notes, :tags, :dimensions, :focal_length, :duration)");
+    upsertQuery.bindValue(":dest", destPath);
+    upsertQuery.bindValue(":size", fileSize);
+    upsertQuery.bindValue(":modified", lastMod);
+    upsertQuery.bindValue(":make", selectQuery.value(2));
+    upsertQuery.bindValue(":model", selectQuery.value(3));
+    upsertQuery.bindValue(":lens", selectQuery.value(4));
+    upsertQuery.bindValue(":exposure", selectQuery.value(5));
+    upsertQuery.bindValue(":aperture", selectQuery.value(6));
+    upsertQuery.bindValue(":iso", selectQuery.value(7));
+    upsertQuery.bindValue(":datetime", selectQuery.value(8));
+    upsertQuery.bindValue(":favorite", selectQuery.value(9));
+    upsertQuery.bindValue(":notes", selectQuery.value(10));
+    upsertQuery.bindValue(":tags", selectQuery.value(11));
+    upsertQuery.bindValue(":dimensions", selectQuery.value(12));
+    upsertQuery.bindValue(":focal_length", selectQuery.value(13));
+    upsertQuery.bindValue(":duration", selectQuery.value(14));
+
+    if (!upsertQuery.exec()) {
+        qWarning() << "ExifDatabase: Failed to copy metadata to" << destPath << "-" << upsertQuery.lastError().text();
+        return false;
+    }
+
+    if (selectQuery.value(9).toInt() == 1) {
+        emit favoritesChanged();
+    }
+    if (!selectQuery.value(10).toString().isEmpty()) {
+        emit notesChanged(destPath);
+    }
+    if (!selectQuery.value(11).toString().isEmpty()) {
+        emit tagsChanged();
+    }
+    return true;
+}
+

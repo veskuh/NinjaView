@@ -13,6 +13,7 @@
 #include "VolumeMonitor.h"
 #include "ExifReader.h"
 #include "FileActionService.h"
+#include "FileImportService.h"
 #include "Logger.h"
 #include "ExifDatabase.h"
 #include <QThreadPool>
@@ -53,6 +54,8 @@ int main(int argc, char *argv[])
     discoveryService.setDatabase(&exifDb);
     
     FileActionService fileActionService;
+    FileImportService fileImportService;
+    fileImportService.setDatabase(&exifDb);
     VolumeMonitor volumeMonitor;
     
     ExifReader exifReader;
@@ -98,6 +101,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("allowFullScreen", true);
     engine.rootContext()->setContextProperty("isSelfTest", selfTest);
     engine.rootContext()->setContextProperty("fileActionService", &fileActionService);
+    engine.rootContext()->setContextProperty("fileImportService", &fileImportService);
     engine.rootContext()->setContextProperty("imageProvider", imageProvider);
     engine.rootContext()->setContextProperty("volumeMonitor", &volumeMonitor);
     engine.rootContext()->setContextProperty("logger", &logger);

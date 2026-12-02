@@ -12,6 +12,10 @@ MenuBar {
         MenuItem { action: actions.addFolderAction }
         MenuItem { action: actions.removeFolderAction }
         MenuItem {
+            objectName: "importToFolderMenuItem"
+            action: actions.importToFolderAction
+        }
+        MenuItem {
             objectName: "importToPhotosMenuItem"
             action: actions.importToPhotosAction
             visible: Qt.platform.os === "osx"

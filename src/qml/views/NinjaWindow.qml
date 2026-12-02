@@ -225,6 +225,49 @@ KaakaoWindow {
         renameDialog.openForPath(path)
     }
 
+    FolderDialog {
+        id: importDestFolderDialog
+        title: qsTr("Choose Import Destination Folder")
+        onAccepted: {
+            if (typeof fileImportService !== "undefined" && fileImportService) {
+                importToFolderDialog.destinationDir = fileImportService.toLocalPath(selectedFolder.toString())
+            } else {
+                importToFolderDialog.destinationDir = selectedFolder.toString()
+            }
+            importToFolderDialog.errorText = ""
+        }
+    }
+
+    ImportToFolderDialog {
+        id: importToFolderDialog
+        objectName: "importToFolderDialog"
+        settings: appSettings
+        onBrowseDestinationRequested: importDestFolderDialog.open()
+        onImportCompleted: (destinationDir, deletedOriginals) => {
+            if (destinationDir !== "") {
+                sidebarPanel.ensureFolderInSidebar(destinationDir)
+            }
+            if (deletedOriginals && deletedOriginals.length > 0) {
+                let indices = []
+                for (let i = 0; i < galleryModel.count; ++i) {
+                    if (deletedOriginals.indexOf(galleryModel.getRawPath(i)) !== -1) {
+                        indices.push(i)
+                    }
+                }
+                indices.sort(function(a, b) { return b - a })
+                for (let j = 0; j < indices.length; ++j) {
+                    galleryModel.removeImage(indices[j])
+                }
+                galleryPanel.clearSelection()
+            }
+        }
+    }
+
+    function openImportToFolderDialog(paths) {
+        if (!paths || paths.length === 0) return
+        importToFolderDialog.openForPaths(paths)
+    }
+
     Settings {
         id: appSettings
         property alias x: root.x
@@ -241,6 +284,9 @@ KaakaoWindow {
         property int dimsColumnWidth: 90
         property int dateColumnWidth: 150
         property int sizeColumnWidth: 70
+        property string lastImportDestination: ""
+        property int importFolderScheme: 0
+        property int importConflictPolicy: 0
     }
 
     function navigateToFolder(path, name) {

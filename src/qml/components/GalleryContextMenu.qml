@@ -57,6 +57,20 @@ KaakaoMenu {
         onTriggered: root.openRenameDialog(menu.targetPath)
     }
     KaakaoMenuItem {
+        objectName: "contextMenuImportToFolderItem"
+        text: qsTr("Import to Folder…")
+        enabled: menu.isTargetInMultiSelect || (menu.targetPath !== "" && !menu.isTargetFolder)
+        onTriggered: {
+            if (!galleryPanel) return
+            let paths = menu.isTargetInMultiSelect
+                ? galleryPanel.getSelectedPathsList()
+                : [menu.targetPath]
+            if (paths.length > 0) {
+                root.openImportToFolderDialog(paths)
+            }
+        }
+    }
+    KaakaoMenuItem {
         text: qsTr("Import to Photos app")
         visible: Qt.platform.os === "osx"
         onTriggered: {

@@ -25,6 +25,25 @@ Item {
         sidebar.currentIndex = newIdx
     }
 
+    function ensureFolderInSidebar(localPath) {
+        if (!localPath || localPath === "") return
+        let normalize = function(p) {
+            let s = String(p || "")
+            if (s.startsWith("file://")) s = s.substring(7)
+            while (s.length > 1 && s.endsWith("/")) s = s.substring(0, s.length - 1)
+            return s
+        }
+        let targetNorm = normalize(localPath)
+        for (let i = 0; i < sidebarModel.count; ++i) {
+            let item = sidebarModel.get(i)
+            if (item && item.path && normalize(item.path) === targetNorm) {
+                return
+            }
+        }
+        // Add without switching active selection away from the user's current view
+        sidebarModel.addFolder(targetNorm)
+    }
+
     function removeFolder(index) {
         sidebarModel.removeFolder(index)
         if (sidebar.currentIndex === index) {

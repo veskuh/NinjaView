@@ -1103,4 +1103,60 @@ TestCase {
         tryVerify(function() { return !mainApp.inlinePreviewActive }, 2000, "Inline preview should close when model becomes empty")
         galleryPanel.clearSelection()
     }
+
+    function test_import_to_folder_dialog_and_sidebar() {
+        var galleryPanel = findChild(mainApp, "galleryPanel")
+        var importAction = findChild(mainApp, "importToFolderAction")
+        var importDialog = findChild(mainApp, "importToFolderDialog")
+
+        verify(galleryPanel !== null, "galleryPanel should be found")
+        verify(importAction !== null, "importToFolderAction should be found")
+        verify(importDialog !== null, "importToFolderDialog should be found")
+
+        // Populate gallery with 2 images
+        rawGalleryModel.clear()
+        rawGalleryModel.addImages(["/tmp/test1.jpg", "/tmp/test2.jpg"])
+        wait(50)
+
+        verify(importAction.enabled, "importToFolderAction should be enabled when gallery has items")
+
+        // 1. Trigger with no selection -> should target all non-folder items in view
+        galleryPanel.clearSelection()
+        importAction.trigger()
+        tryVerify(function() { return importDialog.visible }, 2000, "ImportToFolderDialog should open")
+        compare(importDialog.targetPaths.length, 2, "Should queue all 2 items when nothing is selected")
+        compare(importDialog.deleteOriginals, false, "Delete originals checkbox should default to unchecked")
+        compare(importDialog.folderScheme, 0, "Folder scheme should default to Flat (0)")
+
+        importDialog.close()
+        tryVerify(function() { return !importDialog.visible }, 2000, "ImportToFolderDialog should close")
+
+        // 2. Select only 1 item and trigger -> should target only selected item
+        galleryPanel.selectSingleIndex(1)
+        importAction.trigger()
+        tryVerify(function() { return importDialog.visible }, 2000, "ImportToFolderDialog should open for selection")
+        compare(importDialog.targetPaths.length, 1, "Should queue only selected item")
+        compare(importDialog.targetPaths[0], "/tmp/test2.jpg", "Should queue test2.jpg")
+        importDialog.close()
+        tryVerify(function() { return !importDialog.visible }, 2000, "ImportToFolderDialog should close")
+
+        // 3. Verify emitting importCompleted automatically adds destination folder to sidebar without duplicates
+        var initialSidebarCount = mainApp.sidebarModel.count
+        var destPath = "/tmp/ninjaview_imported_test_folder"
+        importDialog.importCompleted(destPath, [])
+        compare(mainApp.sidebarModel.count, initialSidebarCount + 1, "Imported destination should be added to sidebar")
+
+        // Emitting again for same folder should not add a duplicate
+        importDialog.importCompleted(destPath, [])
+        compare(mainApp.sidebarModel.count, initialSidebarCount + 1, "Existing destination should not be duplicated in sidebar")
+
+        // Clean up added sidebar folder and gallery
+        for (var i = mainApp.sidebarModel.count - 1; i >= 0; --i) {
+            if (mainApp.sidebarModel.get(i).path === destPath) {
+                mainApp.sidebarModel.removeFolder(i)
+            }
+        }
+        galleryPanel.clearSelection()
+        rawGalleryModel.clear()
+    }
 }

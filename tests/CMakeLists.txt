@@ -19,6 +19,7 @@ add_ninjaview_test(tst_logger tst_logger.cpp)
 add_ninjaview_test(tst_exifreader tst_exifreader.cpp)
 add_ninjaview_test(tst_volumemonitor tst_volumemonitor.cpp)
 add_ninjaview_test(tst_fileactionservice tst_fileactionservice.cpp)
+add_ninjaview_test(tst_fileimportservice tst_fileimportservice.cpp)
 add_ninjaview_test(tst_exifdatabase tst_exifdatabase.cpp)
 add_ninjaview_test(tst_galleryfilterproxymodel tst_galleryfilterproxymodel.cpp)
 

@@ -9,6 +9,7 @@
 #include "FileDiscoveryService.h"
 #include "GalleryListModel.h"
 #include "FileActionService.h"
+#include "FileImportService.h"
 #include "VolumeMonitor.h"
 #include "ExifReader.h"
 #include "Logger.h"
@@ -61,6 +62,8 @@ public slots:
         }
 
         static FileActionService* fileActionService = new FileActionService();
+        static FileImportService* fileImportService = new FileImportService();
+        fileImportService->setDatabase(exifDb);
         AsyncImageProvider* imageProvider = new AsyncImageProvider(logger);
         fileActionService->setImageProvider(imageProvider);
         fileActionService->setDatabase(exifDb);
@@ -77,6 +80,7 @@ public slots:
         engine->rootContext()->setContextProperty("allowFullScreen", false);
         engine->rootContext()->setContextProperty("isSelfTest", false);
         engine->rootContext()->setContextProperty("fileActionService", fileActionService);
+        engine->rootContext()->setContextProperty("fileImportService", fileImportService);
         engine->rootContext()->setContextProperty("logger", logger);
         engine->rootContext()->setContextProperty("galleryModel", galleryModel);
         engine->rootContext()->setContextProperty("rawGalleryModel", rawGalleryModel);

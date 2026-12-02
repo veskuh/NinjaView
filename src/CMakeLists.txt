@@ -12,6 +12,7 @@ qt_add_library(NinjaViewLib STATIC
     core/ExifReader.cpp
     core/ExifDatabase.cpp
     core/FileActionService.cpp
+    core/FileImportService.cpp
     core/Logger.cpp
     ../3rdparty/easyexif/exif.cpp
     ui/GalleryListModel.cpp
@@ -53,6 +54,7 @@ qt_add_qml_module(NinjaViewLib
         qml/dialogs/UserGuideDialog.qml
         qml/dialogs/DeleteConfirmationDialog.qml
         qml/dialogs/RenameDialog.qml
+        qml/dialogs/ImportToFolderDialog.qml
     RESOURCES
         ../assets/ninja-icon.png
     DEPENDENCIES

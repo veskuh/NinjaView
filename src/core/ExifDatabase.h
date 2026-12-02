@@ -21,6 +21,7 @@ public:
     Q_INVOKABLE QVariantMap getAvailableFiltersForFolder(const QString &folderPath);
     Q_INVOKABLE bool clear();
     Q_INVOKABLE bool renameFile(const QString &oldPath, const QString &newPath);
+    Q_INVOKABLE bool copyMetadata(const QString &sourcePath, const QString &destPath);
 
     // Favorites, Notes, and Tags API
     Q_INVOKABLE bool setFavorite(const QString &filePath, bool favorite);

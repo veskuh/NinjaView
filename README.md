@@ -11,6 +11,7 @@ NinjaView is a simple C++/Qt6 image and video viewer designed for previewing fil
 - Separate "Pictures" and "Videos" sidebar library navigation.
 - Category scope bar filters for both pictures and videos.
 - "Show Only New" filter under the View menu (enabled on SD cards) to show only files not yet indexed in previous sessions.
+- "Import to Folder" action available via File menu or right-click context menu to copy (or optionally move) the selection or current filtered view into a local folder with flat or date-based subfolder organization (`YYYY-MM-DD`, `YYYY/MM`), duplicate handling, metadata carryover, and automatic sidebar addition.
 - "Import to Photos" action (macOS only) available via File menu or right-click context menu to import the selection or current filtered view into Apple Photos.
 - Automatic filtering to ignore macOS system/development bundles, Xcode project directories, and Photos/Lightroom libraries (such as `.app`, `.framework`, `.plugin`, `.bundle`, `.xcassets`, `.xcodeproj`, `.xcworkspace`, `.photoslibrary`, `.photolibrary`, `.aplibrary`, `.lrweb`) to keep the media gallery clean.
 - Quick Look: Press `Space` to instantly toggle a high-resolution preview overlay of the selected image/video.
