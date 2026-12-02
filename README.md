@@ -107,7 +107,7 @@ cpack --config build/CPackConfig.cmake -G RPM
 ## CI/CD
 
 NinjaView uses GitHub Actions for continuous integration.
-- Pull Requests / Commits: Automatically builds and runs the test suite on both Ubuntu 24.04 and macOS 14 runners.
+- Pull Requests / Commits: Automatically builds and runs the test suite on both Ubuntu 24.04 and macOS 15 runners.
 - Releases: Tagging a commit (with `v*`) automatically builds and publishes the release packages:
   - Zipped macOS standalone application (`NinjaView.app.zip`). *(Note: Pre-built macOS binaries are ad-hoc signed. If blocked by Gatekeeper, allow it in System Settings > Privacy & Security or run `xattr -cr /path/to/NinjaView.app`)*
   - Native Linux packages built inside Ubuntu 24.04 (`.deb`) and Fedora 40 (`.rpm`) Docker containers, dynamically linked against system Qt 6.
